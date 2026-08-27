@@ -1,6 +1,6 @@
 """
 Multi-Provider LLM Client Interface
-Supports Google Gemini, Groq, IBM watsonx / Bob, and Context-Grounded Dynamic Quiz Synthesis.
+Supports Google Gemini, Groq, IBM watsonx, and Context-Grounded Dynamic Quiz Synthesis.
 """
 
 import os
@@ -24,7 +24,7 @@ class LLMClient:
     ):
         self.provider = provider
         self.api_key = api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
-        self.model_id = model_id or "gemini-1.5-flash"
+        self.model_id = model_id or "gemini-3.6-flash"
         self.project_id = project_id or os.getenv("WATSONX_PROJECT_ID")
         self.url = url or "https://us-south.ml.cloud.ibm.com"
 
@@ -67,7 +67,7 @@ class LLMClient:
             elif "Groq" in self.provider and self.api_key:
                 return self._call_groq(prompt, max_tokens, temperature)
 
-            # 3. IBM watsonx / Bob
+            # 3. IBM watsonx
             elif "IBM" in self.provider and self.watsonx_client:
                 params = {"max_new_tokens": max_tokens, "temperature": temperature}
                 resp = self.watsonx_client.generate_text(prompt=prompt, params=params)
@@ -81,7 +81,7 @@ class LLMClient:
 
     def _call_gemini(self, prompt: str, max_tokens: int, temperature: float) -> str:
         """Invokes Google Gemini REST API across available free endpoints."""
-        models_to_try = [self.model_id, "gemini-1.5-flash", "gemini-2.0-flash", "gemini-1.5-pro"]
+        models_to_try = [self.model_id, "gemini-3.6-flash"]
         for m in models_to_try:
             if not m:
                 continue
@@ -155,17 +155,14 @@ class LLMClient:
 
         # Mode: ELI10
         elif system_mode == "eli10":
-            return f"""🎈 **ELI10: Let's Understand {topic}!**
+            points = self._extract_key_facts_from_context(context, count=3) if context.strip() and not context.startswith("NO COURSE MATERIALS") else "Start with the core idea, then connect it to a familiar everyday example."
+            return f"""### {topic}
 
-Imagine **{topic}** is just like **organizing a team of superheroes or Lego blocks**! 🍕🧱
+Here is a simple explanation of the concept:
 
-1. **The Big Idea:** In your notes, {topic} is responsible for coordinating the key rules so that each component does its job without errors.
-2. **How it Works Step-by-Step:**
-   - First, the system receives the input or data packet.
-   - Next, it follows the exact steps outlined in your syllabus to process the information.
-   - Finally, it delivers the verified outcome without any wasted memory or time!
+{points}
 
-🌟 **Super Simple Takeaway:** Everything works in harmony according to the clear rules in your notes!"""
+**Simple takeaway:** Break the concept into one clear idea, one example, and one practical use."""
 
         # Mode: ENRICHED CONTENT
         elif system_mode == "enriched":
@@ -241,20 +238,27 @@ Today, these concepts directly power production-grade software architectures, di
             else:
                 fact_snip = fact
 
-            # Generate question based on the real text
-            q_text = f"According to your uploaded document, which of the following is TRUE regarding: '{fact_snip}'?"
-            
-            correct_opt = f"{fact}"
-            distractor_1 = f"It is explicitly contradicted and forbidden by the syllabus rules."
-            distractor_2 = f"It has zero relation to the course and requires no computational steps."
-            distractor_3 = f"It was deprecated and completely excluded from all module topics."
+            stems = [
+                f"Which statement from the uploaded document correctly describes '{fact_snip}'?",
+                f"According to the uploaded document, what is true about '{fact_snip}'?",
+                f"Which documented concept is represented by this description: '{fact_snip}'?",
+                f"What does the uploaded material state about '{fact_snip}'?",
+            ]
+            q_text = stems[(q_idx - 1) % len(stems)]
+            correct_opt = fact
+            distractors = [
+                meaningful_lines[(line_idx + offset) % len(meaningful_lines)]
+                for offset in range(1, len(meaningful_lines) + 1)
+                if (line_idx + offset) % len(meaningful_lines) != line_idx
+            ][:3]
+            while len(distractors) < 3:
+                distractors.append(f"Another documented detail from the uploaded material about {topic}.")
 
             # Randomize correct position based on question index
             positions = ["A", "B", "C", "D"]
             correct_pos = positions[(q_idx * 3) % 4]
 
             options = {}
-            distractors = [distractor_1, distractor_2, distractor_3]
             d_idx = 0
             for pos in positions:
                 if pos == correct_pos:

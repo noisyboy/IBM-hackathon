@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { 
-  Upload, FileText, CheckCircle2, Database, Trash2, 
-  Sparkles, Layers, ArrowRight, RefreshCw, FileUp 
+  Upload, FileText, Database, Sparkles, ArrowRight, RefreshCw, FileUp 
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { uploadDocument } from '../api';
 
 const SAMPLE_INGESTED_DOCS = [
   { name: "CS301_Distributed_Systems_Syllabus.pdf", chunks: 42, size: "2.4 MB", status: "Indexed in ChromaDB" },
@@ -11,36 +11,34 @@ const SAMPLE_INGESTED_DOCS = [
   { name: "React_19_Architecture_Notes.md", chunks: 19, size: "450 KB", status: "Indexed in ChromaDB" }
 ];
 
-const SyllabusUploader = ({ onAddXP }) => {
+const SyllabusUploader = ({ onAddXP, onDocumentsChanged }) => {
   const [docs, setDocs] = useState(SAMPLE_INGESTED_DOCS);
   const [isIngesting, setIsIngesting] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const fileInputRef = useRef(null);
 
   const totalChunks = docs.reduce((acc, d) => acc + d.chunks, 0);
 
-  const handleSimulateUpload = (fileName = "Operating_Systems_Lecture_4.pdf") => {
+  const handleUpload = async (file) => {
+    if (!file || isIngesting) return;
     setIsIngesting(true);
-    setTimeout(() => {
-      setIsIngesting(false);
+    try {
+      const result = await uploadDocument(file);
       const newDoc = {
-        name: fileName,
-        chunks: Math.floor(Math.random() * 20) + 15,
-        size: "1.2 MB",
+        name: result.filename || file.name,
+        chunks: result.chunks_count || result.chunk_count || 0,
+        size: `${(file.size / 1024 / 1024).toFixed(1)} MB`,
         status: "Indexed in ChromaDB"
       };
       setDocs(prev => [newDoc, ...prev]);
+      onDocumentsChanged?.();
       if (onAddXP) onAddXP(50);
-
-      confetti({
-        particleCount: 50,
-        spread: 60,
-        origin: { y: 0.6 }
-      });
-    }, 1200);
-  };
-
-  const handleClearDocs = () => {
-    setDocs([]);
+      confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
+    } catch (error) {
+      window.alert(error.message);
+    } finally {
+      setIsIngesting(false);
+    }
   };
 
   return (
@@ -99,9 +97,9 @@ const SyllabusUploader = ({ onAddXP }) => {
           onDrop={(e) => {
             e.preventDefault();
             setDragActive(false);
-            handleSimulateUpload("Uploaded_Course_Material.pdf");
+            handleUpload(e.dataTransfer.files[0]);
           }}
-          onClick={() => handleSimulateUpload("Data_Structures_Lecture_6.pdf")}
+          onClick={() => fileInputRef.current?.click()}
           className={`border-2 border-dashed rounded-2xl p-8 text-center transition-all cursor-pointer ${
             dragActive
               ? 'border-blue-500 bg-blue-50'
@@ -131,56 +129,14 @@ const SyllabusUploader = ({ onAddXP }) => {
               </div>
             </div>
           )}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.txt,.md,.csv,.json"
+            className="hidden"
+            onChange={(event) => handleUpload(event.target.files[0])}
+          />
         </div>
-      </div>
-
-      {/* Document List */}
-      <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-4">
-        <div className="flex items-center justify-between">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
-            <Layers className="w-4 h-4 text-indigo-600" />
-            Currently Indexed Materials ({docs.length})
-          </h4>
-          {docs.length > 0 && (
-            <button
-              onClick={handleClearDocs}
-              className="text-xs text-rose-600 hover:text-rose-700 flex items-center gap-1 transition-colors cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Clear Vector Index</span>
-            </button>
-          )}
-        </div>
-
-        {docs.length > 0 ? (
-          <div className="space-y-2">
-            {docs.map((doc, idx) => (
-              <div
-                key={idx}
-                className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-4"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                    <FileText className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <h5 className="text-xs sm:text-sm font-bold text-slate-900 truncate">{doc.name}</h5>
-                    <span className="text-[11px] text-slate-500">{doc.size} • {doc.chunks} semantic chunks</span>
-                  </div>
-                </div>
-
-                <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md text-[11px] font-semibold flex items-center gap-1 shrink-0">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  <span className="hidden sm:inline">Indexed in ChromaDB</span>
-                </span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="p-6 text-center text-slate-400 text-xs">
-            No course materials uploaded yet. Upload a syllabus above to enable RAG grounded explanations!
-          </div>
-        )}
       </div>
 
     </div>

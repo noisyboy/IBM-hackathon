@@ -94,15 +94,24 @@ class QuizEvaluator:
             else:
                 fact_snip = fact
 
-            q_text = f"According to your uploaded document, which of the following is TRUE regarding: '{fact_snip}'?"
-            correct_opt = f"{fact}"
-            distractor_1 = f"It is explicitly contradicted and considered invalid in this course."
-            distractor_2 = f"It operates with zero memory overhead and requires no execution time."
-            distractor_3 = f"It was permanently deprecated and excluded from the syllabus."
+            stems = [
+                f"Which statement from the uploaded document correctly describes '{fact_snip}'?",
+                f"According to the uploaded document, what is true about '{fact_snip}'?",
+                f"Which documented concept is represented by this description: '{fact_snip}'?",
+                f"What does the uploaded material state about '{fact_snip}'?",
+            ]
+            q_text = stems[(q_idx - 1) % len(stems)]
+            correct_opt = fact
+            distractors = [
+                relevant_lines[(line_idx + offset) % len(relevant_lines)]
+                for offset in range(1, len(relevant_lines) + 1)
+                if (line_idx + offset) % len(relevant_lines) != line_idx
+            ][:3]
+            while len(distractors) < 3:
+                distractors.append(f"Another documented detail from the uploaded material about {t}.")
 
             correct_pos = positions[(q_idx * 3) % 4]
             options = {}
-            distractors = [distractor_1, distractor_2, distractor_3]
             d_idx = 0
             for pos in positions:
                 if pos == correct_pos:

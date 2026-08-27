@@ -4,6 +4,7 @@ Binds Document Ingestion, ChromaDB Retrieval, Prompt Engineering, and LLM Infere
 """
 
 import time
+import re
 from typing import Dict, Any, List, Optional
 from src.ingestion import DocumentIngestionPipeline
 from src.llm_client import LLMClient
@@ -31,14 +32,15 @@ class RAGEngine:
         mode: str = "strict",  # "strict", "eli10", "enriched", "quiz", "plan"
         top_k: int = 4,
         topic_context_override: Optional[str] = None,
-        question_count: int = 10
+        question_count: int = 10,
+        style: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Executes end-to-end RAG query:
         1. Retrieves relevant syllabus chunks from ChromaDB.
         2. Combines with optional Study Plan topic context.
         3. Selects prompt template based on learning mode.
-        4. Invokes LLM (IBM watsonx / Bob / cognitive fallback).
+        4. Invokes LLM (Google Gemini / IBM watsonx / cognitive fallback).
         5. Returns answer, source citations, and parsed quiz data if applicable.
         """
         start_time = time.time()
@@ -70,7 +72,7 @@ class RAGEngine:
         if mode == "strict":
             prompt = STRICT_TUTOR_SYSTEM_PROMPT.format(context=context_text, question=query)
         elif mode == "eli10":
-            prompt = ELI10_SYSTEM_PROMPT.format(context=context_text, question=query)
+            prompt = ELI10_SYSTEM_PROMPT.format(context=context_text, question=query, style=style or "child")
         elif mode == "enriched":
             prompt = ENRICHED_CONTENT_SYSTEM_PROMPT.format(context=context_text, question=query)
         elif mode == "quiz":
@@ -83,7 +85,8 @@ class RAGEngine:
         # Step 3: LLM Inference
         raw_response = self.llm.generate(
             prompt=prompt,
-            system_mode=mode
+            system_mode=mode,
+            max_tokens=6000 if mode == "quiz" else 2500
         )
 
         latency = round(time.time() - start_time, 2)

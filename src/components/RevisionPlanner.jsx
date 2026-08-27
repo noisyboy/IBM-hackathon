@@ -4,59 +4,43 @@ import {
   Layers 
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-
-const REVISION_WEEKS = [
-  {
-    week: 1,
-    title: "Core Foundations & Mental Models",
-    hours: "12 Hours",
-    spacedInterval: "Active Recall (Day 1 & Day 3)",
-    tasks: [
-      { id: 'w1-1', title: "Review Virtual DOM and component reconciliation mechanics", xp: 25 },
-      { id: 'w1-2', title: "Implement 3 custom hooks with memoization (`useDebounce`, `useLocalStorage`)", xp: 25 },
-      { id: 'w1-3', title: "Solve 5 algorithmic questions on Big-O time complexity", xp: 25 }
-    ]
-  },
-  {
-    week: 2,
-    title: "Global State Management & Server Caching",
-    hours: "14 Hours",
-    spacedInterval: "Spaced Repetition (Day 7 Review)",
-    tasks: [
-      { id: 'w2-1', title: "Configure central Zustand store with persistent storage", xp: 25 },
-      { id: 'w2-2', title: "Integrate TanStack Query for cache invalidation & optimistic updates", xp: 25 },
-      { id: 'w2-3', title: "Build error boundary wrapper with fallback UI", xp: 25 }
-    ]
-  },
-  {
-    week: 3,
-    title: "RAG Pipelines & ChromaDB Vector Grounding",
-    hours: "15 Hours",
-    spacedInterval: "Deep Recall (Day 14 Review)",
-    tasks: [
-      { id: 'w3-1', title: "Ingest PDF syllabus chunks with overlap sliding windows", xp: 25 },
-      { id: 'w3-2', title: "Implement cosine similarity ranking against user query vectors", xp: 25 },
-      { id: 'w3-3', title: "Audit prompt engineering templates for zero hallucination", xp: 25 }
-    ]
-  },
-  {
-    week: 4,
-    title: "Kahoot Practice Arena & Mock Technical Screener",
-    hours: "18 Hours",
-    spacedInterval: "Final Mastery Simulation",
-    tasks: [
-      { id: 'w4-1', title: "Achieve >90% score on all syllabus Kahoot quizzes", xp: 50 },
-      { id: 'w4-2', title: "Complete 3 AI Technical Mock Interviews with IBM Bob", xp: 50 },
-      { id: 'w4-3', title: "Export final IBM SkillsBuild certification dossier", xp: 50 }
-    ]
-  }
-];
+import { generateStudyPlan } from '../api';
 
 const RevisionPlanner = ({ onAddXP }) => {
   const [examDate, setExamDate] = useState('2026-09-20');
   const [studyHours, setStudyHours] = useState(3);
   const [learningStyle, setLearningStyle] = useState('Hands-on Projects & Code');
   const [completedTasks, setCompletedTasks] = useState({});
+  const [plan, setPlan] = useState(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [error, setError] = useState('');
+
+  const generatePlan = async () => {
+    setIsGenerating(true);
+    setError('');
+    const days = Math.max(1, Math.ceil((new Date(examDate) - new Date()) / 86400000));
+    const strategyMap = {
+      'Hands-on Projects & Code': 'balanced',
+      'Visual & Architectural Diagrams': 'deep_dive',
+      'ELI10 Simple Analogies': 'balanced',
+      'Deep Theory & Practice Tests': 'exam_sprint',
+    };
+    try {
+      const generatedPlan = await generateStudyPlan({
+        days,
+        hours_per_day: studyHours,
+        study_strategy: strategyMap[learningStyle] || 'balanced',
+        student_level: 'intermediate',
+        include_rest_days: false,
+      });
+      setPlan(generatedPlan);
+      setCompletedTasks({});
+    } catch (generationError) {
+      setError(generationError.message);
+    } finally {
+      setIsGenerating(false);
+    }
+  };
 
   const toggleTask = (taskId, xpVal = 25) => {
     setCompletedTasks(prev => {
@@ -74,9 +58,10 @@ const RevisionPlanner = ({ onAddXP }) => {
     });
   };
 
-  const totalTasksCount = REVISION_WEEKS.reduce((acc, w) => acc + w.tasks.length, 0);
+  const scheduleDays = plan?.schedule?.days || [];
+  const totalTasksCount = scheduleDays.reduce((acc, day) => acc + (day.tasks?.length || 0), 0);
   const completedCount = Object.values(completedTasks).filter(Boolean).length;
-  const progressPct = Math.round((completedCount / totalTasksCount) * 100);
+  const progressPct = totalTasksCount ? Math.round((completedCount / totalTasksCount) * 100) : 0;
 
   return (
     <div className="w-full max-w-4xl mx-auto space-y-6">
@@ -99,6 +84,17 @@ const RevisionPlanner = ({ onAddXP }) => {
             <div className="text-[10px] text-slate-500 uppercase font-semibold">Plan Completed</div>
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={generatePlan}
+          disabled={isGenerating}
+          className="w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white transition-colors hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60"
+        >
+          {isGenerating ? 'Analyzing uploaded PDF and building your plan...' : plan ? 'Regenerate From Uploaded Material' : 'Generate Plan From Uploaded Material'}
+        </button>
+        {error && <p className="text-sm font-medium text-rose-600">{error}</p>}
+        {!plan && !error && <p className="text-xs text-slate-500">Upload a PDF or study document first, then generate a syllabus-grounded plan.</p>}
 
         {/* Inputs */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-slate-100">
@@ -157,13 +153,18 @@ const RevisionPlanner = ({ onAddXP }) => {
         </h3>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {REVISION_WEEKS.map((w) => {
-            const weekDoneCount = w.tasks.filter(t => completedTasks[t.id]).length;
-            const isWeekAllDone = weekDoneCount === w.tasks.length;
+          {scheduleDays.map((day) => {
+            const tasks = (day.tasks || []).map((title, index) => ({
+              id: `day-${day.day_number}-task-${index}`,
+              title,
+              xp: 25,
+            }));
+            const weekDoneCount = tasks.filter(task => completedTasks[task.id]).length;
+            const isWeekAllDone = tasks.length > 0 && weekDoneCount === tasks.length;
 
             return (
               <div
-                key={w.week}
+                key={day.day_number}
                 className={`p-5 rounded-2xl bg-white border transition-all ${
                   isWeekAllDone
                     ? 'border-emerald-300 bg-emerald-50/20'
@@ -172,18 +173,18 @@ const RevisionPlanner = ({ onAddXP }) => {
               >
                 <div className="flex items-center justify-between mb-2">
                   <span className="px-2.5 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold">
-                    Week {w.week}: {w.hours}
+                    Day {day.day_number}: {day.estimated_time_minutes || studyHours * 60} min
                   </span>
                   <span className="text-[11px] text-amber-700 font-mono flex items-center gap-1">
                     <Clock className="w-3 h-3" />
-                    <span>{w.spacedInterval}</span>
+                    <span>{day.spaced_review_topic || 'Active recall review'}</span>
                   </span>
                 </div>
 
-                <h4 className="text-sm font-bold text-slate-900 mb-3">{w.title}</h4>
+                <h4 className="text-sm font-bold text-slate-900 mb-3">{day.focus_module || 'Course topic'}</h4>
 
                 <div className="pt-2 border-t border-slate-100 space-y-2">
-                  {w.tasks.map((task) => (
+                  {tasks.map((task) => (
                     <label
                       key={task.id}
                       className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer p-1.5 rounded-lg hover:bg-slate-50 transition-all"
@@ -206,6 +207,7 @@ const RevisionPlanner = ({ onAddXP }) => {
               </div>
             );
           })}
+          {plan && scheduleDays.length === 0 && <p className="text-sm text-slate-500">The planner returned no schedule days. Try generating again.</p>}
         </div>
       </div>
 

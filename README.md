@@ -116,7 +116,7 @@ GEMINI_API_KEY=your_gemini_api_key_here
 # Optional: Groq API Key
 GROQ_API_KEY=your_groq_api_key_here
 
-# Optional: IBM watsonx / Bob API Credentials
+# Optional: IBM watsonx API Credentials
 WATSONX_APIKEY=your_ibm_api_key_here
 WATSONX_PROJECT_ID=your_ibm_project_id_here
 WATSONX_URL=https://us-south.ml.cloud.ibm.com

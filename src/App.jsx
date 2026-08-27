@@ -4,11 +4,11 @@ import Dashboard from './components/Dashboard'
 import MockInterviewModal from './components/MockInterviewModal'
 
 function App() {
-  const [currentView, setCurrentView] = useState('landing') // 'landing' | 'dashboard'
-  const [activeTab, setActiveTab] = useState('eli10')
+  const [currentView, setCurrentView] = useState('dashboard') // 'landing' | 'dashboard'
+  const [activeTab, setActiveTab] = useState('overview')
   const [showInterviewModal, setShowInterviewModal] = useState(false)
 
-  const handleStartTab = (tabName = 'eli10') => {
+  const handleStartTab = (tabName = 'overview') => {
     setActiveTab(tabName)
     setCurrentView('dashboard')
   }

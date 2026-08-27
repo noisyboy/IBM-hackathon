@@ -4,6 +4,7 @@ import {
   Sparkles, Trophy, ArrowRight 
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { queryStudyBuddy } from '../api';
 
 const KAHOOT_COLORS = [
   { bg: 'bg-red-500 hover:bg-red-600', border: 'border-red-600', shape: '▲', shapeColor: 'text-white' },
@@ -12,52 +13,29 @@ const KAHOOT_COLORS = [
   { bg: 'bg-emerald-500 hover:bg-emerald-600', border: 'border-emerald-600', shape: '◼', shapeColor: 'text-white' },
 ];
 
-const SAMPLE_QUESTIONS = [
-  {
-    id: 1,
-    topic: "Computer Science & React",
-    question: "What is the Virtual DOM and why does React use it?",
-    options: [
-      "A complete copy of the browser operating system",
-      "A lightweight JavaScript representation of the real DOM to minimize slow browser re-paints",
-      "A database stored in the user's cookies",
-      "A CSS engine that compiles Tailwind styles"
-    ],
-    correctIndex: 1,
-    eli10: "Think of the real DOM like building a Lego castle. Instead of tearing down the entire castle every time you want to change one window, the Virtual DOM plans which single Lego brick to swap in seconds!",
-    points: 1000
-  },
-  {
-    id: 2,
-    topic: "AI & Vector Search",
-    question: "How does IBM Bob find answers from your uploaded syllabus using RAG?",
-    options: [
-      "It randomly guesses what sounds good",
-      "It cuts docs into chunks, creates mathematical number embeddings, and retrieves the most similar concepts",
-      "It sends an email to your university professor",
-      "It runs a simple Ctrl+F exact word search only"
-    ],
-    correctIndex: 1,
-    eli10: "Imagine your textbook is a giant library. RAG turns every paragraph into a coordinate on a treasure map. When you ask a question, IBM Bob instantly flies directly to the exact treasure chest page!",
-    points: 1200
-  },
-  {
-    id: 3,
-    topic: "Algorithms & Time Complexity",
-    question: "Why is Binary Search faster than Linear Search on sorted lists?",
-    options: [
-      "It cuts the search space in half with every single comparison (O(log n))",
-      "It uses twice as much RAM memory",
-      "It only checks the first and last element",
-      "It sorts the list backwards in reverse"
-    ],
-    correctIndex: 0,
-    eli10: "If you're guessing a number between 1 and 100 and I say 'Higher' or 'Lower', guessing 50 immediately eliminates half the numbers at once!",
-    points: 1000
-  }
-];
+const normalizeQuiz = (quiz) => ({
+  ...quiz,
+  topic: quiz.title || 'Uploaded Syllabus',
+  questions: (quiz.questions || []).map((question, index) => {
+    const options = Array.isArray(question.options)
+      ? question.options
+      : ['A', 'B', 'C', 'D'].map(key => question.options?.[key] || '');
+    const answer = question.correct_answer ?? question.correctAnswer ?? 0;
+    const correctIndex = typeof answer === 'string'
+      ? Math.max(0, ['A', 'B', 'C', 'D'].indexOf(answer.toUpperCase()))
+      : Number(answer);
+    return {
+      ...question,
+      id: question.id || index + 1,
+      options,
+      correctIndex,
+      eli10: question.explanation || 'Review the uploaded document context for this answer.',
+      points: 1000,
+    };
+  }),
+});
 
-const KahootQuiz = ({ onAddXP }) => {
+const KahootQuiz = ({ onAddXP, documentsVersion }) => {
   const [currentIdx, setCurrentIdx] = useState(0);
   const [selectedOpt, setSelectedOpt] = useState(null);
   const [isAnswered, setIsAnswered] = useState(false);
@@ -65,11 +43,45 @@ const KahootQuiz = ({ onAddXP }) => {
   const [streakMultiplier, setStreakMultiplier] = useState(1);
   const [timeLeft, setTimeLeft] = useState(20);
   const [isQuizComplete, setIsQuizComplete] = useState(false);
+  const [quiz, setQuiz] = useState(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [error, setError] = useState('');
 
-  const currentQ = SAMPLE_QUESTIONS[currentIdx];
+  const generateQuiz = async () => {
+    setIsGenerating(true);
+    setError('');
+    try {
+      const result = await queryStudyBuddy(
+        'Generate a multiple-choice quiz using only the uploaded PDF study material.',
+        'quiz',
+        10
+      );
+      const generatedQuiz = normalizeQuiz(result.quiz_data);
+      if (!generatedQuiz.questions.length) throw new Error('Gemini returned no questions for the uploaded material.');
+      setQuiz(generatedQuiz);
+      setCurrentIdx(0);
+      setSelectedOpt(null);
+      setIsAnswered(false);
+      setScore(0);
+      setStreakMultiplier(1);
+      setTimeLeft(20);
+      setIsQuizComplete(false);
+    } catch (generationError) {
+      setError(generationError.message);
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  useEffect(() => {
+    generateQuiz();
+  }, [documentsVersion]);
+
+  const questions = quiz?.questions || [];
+  const currentQ = questions[currentIdx];
 
   const handleOptionClick = useCallback((idx) => {
-    if (isAnswered) return;
+    if (isAnswered || !currentQ) return;
     setSelectedOpt(idx);
     setIsAnswered(true);
 
@@ -106,7 +118,7 @@ const KahootQuiz = ({ onAddXP }) => {
   }, [timeLeft, isAnswered, isQuizComplete, handleOptionClick]);
 
   const handleNextQuestion = () => {
-    if (currentIdx + 1 < SAMPLE_QUESTIONS.length) {
+    if (currentIdx + 1 < questions.length) {
       setCurrentIdx(i => i + 1);
       setSelectedOpt(null);
       setIsAnswered(false);
@@ -129,7 +141,19 @@ const KahootQuiz = ({ onAddXP }) => {
     setStreakMultiplier(1);
     setTimeLeft(20);
     setIsQuizComplete(false);
+    generateQuiz();
   };
+
+  if (isGenerating || error || !currentQ) {
+    return (
+      <div className="w-full max-w-4xl mx-auto p-8 rounded-2xl bg-white border border-slate-200 text-center space-y-4">
+        <Trophy className="w-10 h-10 mx-auto text-purple-600" />
+        <h3 className="text-lg font-bold text-slate-900">{isGenerating ? 'Analyzing your uploaded PDF...' : 'PDF-Grounded Quiz'}</h3>
+        <p className="text-sm text-slate-500">{error || 'Gemini is generating questions from the indexed study material.'}</p>
+        {error && <button onClick={generateQuiz} className="px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-semibold">Generate Quiz</button>}
+      </div>
+    );
+  }
 
   return (
     <div className="w-full max-w-4xl mx-auto space-y-6">
@@ -144,7 +168,7 @@ const KahootQuiz = ({ onAddXP }) => {
             <div className="flex items-center gap-2">
               <span className="font-bold text-slate-900 text-sm">Kahoot-Style Practice Arena</span>
               <span className="px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 text-[11px] font-semibold">
-                IBM Bob Quiz
+                Study Buddy Quiz
               </span>
             </div>
             <p className="text-xs text-slate-500">Topic: {currentQ?.topic || "Syllabus Mastery"}</p>
@@ -161,7 +185,7 @@ const KahootQuiz = ({ onAddXP }) => {
           <div className="text-right">
             <div className="text-base font-extrabold text-blue-600 tracking-tight">{score} PTS</div>
             <div className="text-[10px] text-slate-500 uppercase font-semibold">
-              Q {currentIdx + 1} / {SAMPLE_QUESTIONS.length}
+              Q {currentIdx + 1} / {questions.length}
             </div>
           </div>
         </div>
@@ -256,14 +280,14 @@ const KahootQuiz = ({ onAddXP }) => {
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-amber-600" />
                   <span className="text-xs font-bold text-amber-900 uppercase tracking-wider">
-                    IBM Bob's ELI10 Breakdown
+                    ELI10 Breakdown
                   </span>
                 </div>
                 <button
                   onClick={handleNextQuestion}
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
                 >
-                  <span>{currentIdx + 1 < SAMPLE_QUESTIONS.length ? "Next Question" : "See Final Score"}</span>
+                  <span>{currentIdx + 1 < questions.length ? "Next Question" : "See Final Score"}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
